@@ -6,12 +6,13 @@ import {
   FlaskConical,
   Droplets,
 } from 'lucide-react';
-
+import { useNavigate } from 'react-router-dom';
 import { useBooking } from '@/context/booking-context';
 import type { LabTest } from '@/types';
 
 export function TestCard({ test }: { test: LabTest }) {
   const { openBooking } = useBooking();
+  const navigate = useNavigate();
 
   const [expanded, setExpanded] = useState(false);
 
@@ -19,9 +20,39 @@ export function TestCard({ test }: { test: LabTest }) {
   const previewLength = 140;
   const needsExpansion = description.length > previewLength;
 
-  return (
-    <article className="group card flex min-w-0 w-full flex-col overflow-hidden p-6 transition duration-300 hover:-translate-y-1 hover:border-brand-teal-200 hover:shadow-lift">
+  // Create a readable URL from the test name.
+  const slug = test.name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 
+  // Navigate to the dedicated test details page.
+  const handleCardClick = () => {
+    navigate(`/tests/${slug}/${encodeURIComponent(test.id)}`);
+  };
+
+  // Support keyboard navigation.
+  const handleCardKeyDown = (
+    event: React.KeyboardEvent<HTMLElement>
+  ) => {
+    if (event.target !== event.currentTarget) return;
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleCardClick();
+    }
+  };
+
+  return (
+    <article
+      role="link"
+      tabIndex={0}
+      aria-label={`View details for ${test.name}`}
+      onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
+      className="group card flex min-w-0 w-full cursor-pointer flex-col overflow-hidden p-6 transition duration-300 hover:-translate-y-1 hover:border-brand-teal-200 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal-500"
+    >
       {/* TEST IMAGE */}
       <div className="relative h-40 w-full overflow-hidden rounded-xl bg-brand-teal-50">
         {test.imagePath ? (
@@ -64,7 +95,10 @@ export function TestCard({ test }: { test: LabTest }) {
               {' '}
               <button
                 type="button"
-                onClick={() => setExpanded((previous) => !previous)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setExpanded((previous) => !previous);
+                }}
                 aria-expanded={expanded}
                 className="inline whitespace-nowrap font-semibold text-brand-teal-700 hover:text-brand-blue-700"
               >
@@ -77,19 +111,23 @@ export function TestCard({ test }: { test: LabTest }) {
 
       {/* TEST DETAILS */}
       <dl className="mt-4 space-y-3 text-xs text-muted">
-
         <div className="flex items-center gap-2">
-          <Droplets size={14} className="shrink-0 text-brand-teal-500" />
+          <Droplets
+            size={14}
+            className="shrink-0 text-brand-teal-500"
+          />
           <dt className="font-semibold text-ink">Sample:</dt>
           <dd>{test.sampleType || 'To be confirmed'}</dd>
         </div>
 
         <div className="flex items-center gap-2">
-          <Clock3 size={14} className="shrink-0 text-brand-teal-500" />
+          <Clock3
+            size={14}
+            className="shrink-0 text-brand-teal-500"
+          />
           <dt className="sr-only">Turnaround</dt>
           <dd>Report in {test.turnaround.toLowerCase()}</dd>
         </div>
-
       </dl>
 
       {/* PRICE AND BOOKING */}
@@ -100,14 +138,16 @@ export function TestCard({ test }: { test: LabTest }) {
 
         <button
           type="button"
-          onClick={() => openBooking(test.id)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-brand-teal-50 px-4 py-2 text-sm font-semibold text-brand-teal-700 transition hover:bg-brand-teal-500 hover:text-white"
+          onClick={(event) => {
+            event.stopPropagation();
+            openBooking(test.id);
+          }}
+          className="relative z-10 inline-flex items-center gap-1.5 rounded-full bg-brand-teal-50 px-4 py-2 text-sm font-semibold text-brand-teal-700 transition hover:bg-brand-teal-500 hover:text-white"
         >
           Book
           <ArrowRight size={15} />
         </button>
       </div>
-
     </article>
   );
 }

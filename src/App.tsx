@@ -13,7 +13,7 @@ import { LocationsPage } from '@/pages/LocationsPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { ContactPage } from '@/pages/ContactPage';
 import { TermsPage } from '@/pages/TermsPage';
-
+import { TestDetailPage } from './pages/TestDetailPage';
 function App() {
   return (
     <BrowserRouter>
@@ -29,6 +29,8 @@ function App() {
             <Route path="reports" element={<ReportsPage />} />
             <Route path="contact" element={<ContactPage />} />
             <Route path="terms" element={<TermsPage />} />
+          
+             <Route path="tests/:slug/:testId" element={<TestDetailPage />} />
           </Route>
 
           {/* Admin routes - AdminLayout manages all admin pages */}

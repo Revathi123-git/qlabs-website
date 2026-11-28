@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -88,16 +89,23 @@ function formatCollectionTime(time: string) {
 
 interface BookingModalProps {
   initialItemId?: string;
+  initialQuery?: string;
   onClose: () => void;
 }
-
 export function BookingModal({
   initialItemId,
+  initialQuery = '',
   onClose,
 }: BookingModalProps) {
+  const navigate = useNavigate();
+
   const [step, setStep] = useState(0);
 
-  const [query, setQuery] = useState('');
+const [query, setQuery] = useState(initialQuery);
+
+useEffect(() => {
+  setQuery(initialQuery);
+}, [initialQuery]);
 
   const [itemFilter, setItemFilter] =
     useState<ItemFilter>('all');
@@ -137,6 +145,21 @@ export function BookingModal({
   // Booking submission state.
   const [isSaving, setIsSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Open the dedicated details page for an individual test.
+  const handleTestDetails = (item: BookableItem) => {
+    const slug = item.name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+
+    onClose();
+
+    navigate(
+      `/tests/${slug}/${encodeURIComponent(item.id)}`,
+    );
+  };
 
   const today = getLocalDateString();
   const currentTime = getLocalTimeString();
@@ -522,14 +545,15 @@ export function BookingModal({
                   />
 
                   <input
-                    value={query}
-                    onChange={(event) =>
-                      setQuery(event.target.value)
-                    }
-                    placeholder="Search tests or packages..."
-                    className="input !pl-11"
-                    aria-label="Search tests or packages"
-                  />
+  autoFocus
+  value={query}
+  onChange={(event) =>
+    setQuery(event.target.value)
+  }
+  placeholder="Search tests or packages..."
+  className="input !pl-11"
+  aria-label="Search tests or packages"
+/>
                 </div>
 
                 {/* ITEM FILTERS */}
@@ -653,91 +677,117 @@ export function BookingModal({
                     </div>
                   ) : (
                     <div className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
-                      {filteredItems.map((item) => {
-                        const isSelected = selectedIds.includes(item.id);
+                    
+{filteredItems.map((item) => {
+  const isSelected = selectedIds.includes(item.id);
 
-                        return (
-                          <div
-                            key={`${item.type}-${item.id}`}
-                            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
-                              isSelected
-                                ? 'border-brand-teal-300 bg-brand-teal-50/50'
-                                : 'border-line hover:border-brand-teal-200'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-start gap-3">
-                              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal-50 text-brand-teal-600">
-                                {item.type === 'test' ? (
-                                  <FlaskConical size={17} />
-                                ) : (
-                                  <Package size={17} />
-                                )}
-                              </span>
+  return (
+    <div
+      key={`${item.type}-${item.id}`}
+      onClick={() => {
+        if (item.type === 'test') {
+          handleTestDetails(item);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (
+          item.type === 'test' &&
+          (event.key === 'Enter' || event.key === ' ')
+        ) {
+          event.preventDefault();
+          handleTestDetails(item);
+        }
+      }}
+      role={item.type === 'test' ? 'link' : undefined}
+      tabIndex={item.type === 'test' ? 0 : undefined}
+      className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
+        item.type === 'test'
+          ? 'cursor-pointer hover:border-brand-teal-400 hover:bg-brand-teal-50/40'
+          : ''
+      } ${
+        isSelected
+          ? 'border-brand-teal-300 bg-brand-teal-50/50'
+          : 'border-line hover:border-brand-teal-200'
+      }`}
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal-50 text-brand-teal-600">
+          {item.type === 'test' ? (
+            <FlaskConical size={17} />
+          ) : (
+            <Package size={17} />
+          )}
+        </span>
 
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-ink">
-                                  {item.name}
-                                </p>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink">
+            {item.name}
+          </p>
 
-                                {/* ITEM COUNT + SEE ALL TESTS */}
-                                <div className="mt-1 flex flex-wrap items-center gap-2">
-                                  <span className="text-xs text-muted">
-                                    {item.detail}
-                                  </span>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">
+              {item.detail}
+            </span>
 
-                                  {item.type === 'package' &&
-                                    item.includedTests &&
-                                    item.includedTests.length > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setViewingPackage(item)
-                                        }
-                                        className="text-xs font-semibold text-brand-blue-700 underline underline-offset-2 hover:text-brand-teal-600"
-                                      >
-                                        See all tests
-                                      </button>
-                                    )}
-                                </div>
+            {item.type === 'package' &&
+              item.includedTests &&
+              item.includedTests.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setViewingPackage(item);
+                  }}
+                  className="text-xs font-semibold text-brand-blue-700 underline underline-offset-2 hover:text-brand-teal-600"
+                >
+                  See all tests
+                </button>
+              )}
+          </div>
 
-                                <span className="mt-1.5 inline-block text-[10px] font-semibold uppercase tracking-wide text-brand-blue-600">
-                                  {item.type === 'test'
-                                    ? 'Individual test'
-                                    : 'Health package'}
-                                </span>
-                              </div>
-                            </div>
+          <span className="mt-1.5 inline-block text-[10px] font-semibold uppercase tracking-wide text-brand-blue-600">
+            {item.type === 'test'
+              ? 'Individual test'
+              : 'Health package'}
+          </span>
+        </div>
+      </div>
 
-                            <div className="flex shrink-0 flex-col items-end gap-2">
-                              <span className="text-sm font-bold text-brand-blue-700">
-                                ₹{item.price.toLocaleString('en-IN')}
-                              </span>
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <span className="text-sm font-bold text-brand-blue-700">
+          ₹{item.price.toLocaleString('en-IN')}
+        </span>
 
-                              <button
-                                onClick={() => toggleItem(item.id)}
-                                aria-pressed={isSelected}
-                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                                  isSelected
-                                    ? 'bg-brand-teal-500 text-white hover:bg-red-500'
-                                    : 'bg-brand-blue-700 text-white hover:bg-brand-teal-500'
-                                }`}
-                              >
-                                {isSelected ? (
-                                  <>
-                                    <Minus size={13} />
-                                    Remove
-                                  </>
-                                ) : (
-                                  <>
-                                    <Plus size={13} />
-                                    Add
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleItem(item.id);
+          }}
+          aria-pressed={isSelected}
+          className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+            isSelected
+              ? 'bg-brand-teal-500 text-white hover:bg-red-500'
+              : 'bg-brand-blue-700 text-white hover:bg-brand-teal-500'
+          }`}
+        >
+          {isSelected ? (
+            <>
+              <Minus size={13} />
+              Remove
+            </>
+          ) : (
+            <>
+              <Plus size={13} />
+              Add
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+})}
+
 
                       {filteredItems.length === 0 && (
                         <p className="py-8 text-center text-sm text-muted">
