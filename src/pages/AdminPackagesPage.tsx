@@ -27,6 +27,12 @@ interface PackageRecord {
   is_active: boolean;
   display_order: number;
   image_path: string | null;
+  report_time: string | null;
+  recommended_gender: string | null;
+  sample_type: string | null;
+  fasting: string | null;
+  min_age: number | null;
+  max_age: number | null;
 }
 
 interface TestOption {
@@ -57,6 +63,12 @@ interface PackageForm {
   price: string;
   displayOrder: string;
   isActive: boolean;
+  reportTime: string;
+  recommendedGender: string;
+  sampleType: string;
+  fasting: string;
+  minAge: string;
+  maxAge: string;
 }
 
 const BUCKET_NAME = 'catalogue-images';
@@ -68,6 +80,12 @@ const emptyForm: PackageForm = {
   price: '',
   displayOrder: '0',
   isActive: true,
+  reportTime: '',
+  recommendedGender: '',
+  sampleType: '',
+  fasting: '',
+  minAge: '',
+  maxAge: '',
 };
 
 function getImageUrl(path: string | null) {
@@ -91,7 +109,6 @@ function newItemKey() {
 }
 
 export function AdminPackagesPage() {
-
   const [packages, setPackages] = useState<PackageRecord[]>([]);
   const [packageItems, setPackageItems] = useState<PackageItemRecord[]>([]);
   const [availableTests, setAvailableTests] = useState<TestOption[]>([]);
@@ -126,7 +143,7 @@ export function AdminPackagesPage() {
         supabase
           .from('test_packages')
           .select(
-            'id, package_name, category, description, price, is_active, display_order, image_path',
+            'id, package_name, category, description, price, is_active, display_order, image_path, report_time, recommended_gender, sample_type, fasting, min_age, max_age',
           )
           .order('display_order', { ascending: true })
           .order('package_name', { ascending: true }),
@@ -242,6 +259,12 @@ export function AdminPackagesPage() {
       price: String(item.price),
       displayOrder: String(item.display_order),
       isActive: item.is_active,
+      reportTime: item.report_time ?? '',
+      recommendedGender: item.recommended_gender ?? '',
+      sampleType: item.sample_type ?? '',
+      fasting: item.fasting ?? '',
+      minAge: item.min_age == null ? '' : String(item.min_age),
+      maxAge: item.max_age == null ? '' : String(item.max_age),
     });
 
     setItems(
@@ -399,10 +422,20 @@ export function AdminPackagesPage() {
     setError('');
     setMessage('');
 
-    const packageName = form.packageName.trim();
-    const category = form.category.trim();
-    const price = Number(form.price);
-    const displayOrder = Number(form.displayOrder);
+const packageName = (form.packageName ?? '').trim();
+const category = (form.category ?? '').trim();
+const priceValue = form.price ?? '';
+const price = Number(priceValue);
+const displayOrder = Number(form.displayOrder ?? '0');
+
+const minAgeValue = (form.minAge ?? '').trim();
+const maxAgeValue = (form.maxAge ?? '').trim();
+
+const minAge =
+  minAgeValue === '' ? null : Number(minAgeValue);
+
+const maxAge =
+  maxAgeValue === '' ? null : Number(maxAgeValue);
 
     if (!packageName) {
       setError('Please enter a package name.');
@@ -415,7 +448,7 @@ export function AdminPackagesPage() {
     }
 
     if (
-      form.price.trim() === '' ||
+      priceValue.trim() === '' ||
       !Number.isFinite(price) ||
       price < 0
     ) {
@@ -431,14 +464,29 @@ export function AdminPackagesPage() {
       return;
     }
 
+    if (minAge !== null && (!Number.isInteger(minAge) || minAge < 0)) {
+      setError('Minimum age must be a valid whole number.');
+      return;
+    }
+
+    if (maxAge !== null && (!Number.isInteger(maxAge) || maxAge < 0)) {
+      setError('Maximum age must be a valid whole number.');
+      return;
+    }
+
+    if (minAge !== null && maxAge !== null && minAge > maxAge) {
+      setError('Minimum age cannot be greater than maximum age.');
+      return;
+    }
+
     if (items.length === 0) {
       setError('Please add at least one package item.');
       return;
     }
 
     for (const item of items) {
-      if (!item.displayName.trim()) {
-        setError('Every package item must have a display name.');
+if (!(item.displayName ?? '').trim()) {
+          setError('Every package item must have a display name.');
         return;
       }
 
@@ -460,15 +508,20 @@ export function AdminPackagesPage() {
     setSaving(true);
 
     try {
-      const packagePayload = {
-        package_name: packageName,
-        category,
-        description: form.description.trim() || null,
-        price,
-        is_active: form.isActive,
-        display_order: displayOrder,
-      };
-
+  const packagePayload = {
+    package_name: packageName,
+    category,
+    description: (form.description ?? '').trim() || null,
+    price,
+    is_active: form.isActive,
+    display_order: displayOrder,
+    report_time: (form.reportTime ?? '').trim() || null,
+    recommended_gender: form.recommendedGender || null,
+    sample_type: (form.sampleType ?? '').trim() || null,
+    fasting: form.fasting || null,
+    min_age: minAge,
+    max_age: maxAge,
+  };
       let savedPackageId = editingPackage?.id;
 
       // Create or update package details.
@@ -543,6 +596,8 @@ export function AdminPackagesPage() {
         }
       }
 
+      const wasEditing = Boolean(editingPackage);
+
       setShowForm(false);
       setEditingPackage(null);
       setSelectedImage(null);
@@ -553,7 +608,7 @@ export function AdminPackagesPage() {
       await loadData();
 
       setMessage(
-        editingPackage
+        wasEditing
           ? 'Package updated successfully.'
           : 'New package added successfully.',
       );
@@ -1023,6 +1078,118 @@ export function AdminPackagesPage() {
                       }
                       placeholder="Describe what this package offers..."
                       className="w-full rounded-lg border border-[#E2E8F0] px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* ADDITIONAL PACKAGE INFORMATION */}
+              <section className="rounded-xl border border-[#E2E8F0] bg-[#F8FBFC] p-4 sm:p-5">
+                <h3 className="mb-1 font-bold text-[#17324D]">
+                  Additional Package Information
+                </h3>
+                <p className="mb-4 text-xs text-[#64748B]">
+                  These fields are optional. Leave them blank if the information is not confirmed.
+                </p>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Report Time
+                    </label>
+                    <input
+                      value={form.reportTime}
+                      onChange={(event) =>
+                        updateForm('reportTime', event.target.value)
+                      }
+                      placeholder="e.g. Within 24 hours"
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Recommended Gender
+                    </label>
+                    <select
+                      value={form.recommendedGender}
+                      onChange={(event) =>
+                        updateForm('recommendedGender', event.target.value)
+                      }
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    >
+                      <option value="">Not specified</option>
+                      <option value="All">All</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Sample Type
+                    </label>
+                    <input
+                      value={form.sampleType}
+                      onChange={(event) =>
+                        updateForm('sampleType', event.target.value)
+                      }
+                      placeholder="e.g. Blood, Urine"
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Fasting Requirement
+                    </label>
+                    <select
+                      value={form.fasting}
+                      onChange={(event) =>
+                        updateForm('fasting', event.target.value)
+                      }
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    >
+                      <option value="">Not specified</option>
+                      <option value="Not Required">Not Required</option>
+                      <option value="8 Hours">8 Hours</option>
+                      <option value="10 Hours">10 Hours</option>
+                      <option value="12 Hours">12 Hours</option>
+                      <option value="As Advised">As Advised</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Minimum Age (Years)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={form.minAge}
+                      onChange={(event) =>
+                        updateForm('minAge', event.target.value)
+                      }
+                      placeholder="e.g. 18"
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+                      Maximum Age (Years)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={form.maxAge}
+                      onChange={(event) =>
+                        updateForm('maxAge', event.target.value)
+                      }
+                      placeholder="e.g. 60"
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
                     />
                   </div>
                 </div>

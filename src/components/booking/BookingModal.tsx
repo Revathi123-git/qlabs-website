@@ -161,6 +161,14 @@ useEffect(() => {
     );
   };
 
+
+  // Open the dedicated details page for a package.
+const handlePackageDetails = (item: BookableItem) => {
+  onClose();
+  navigate(`/packages/${encodeURIComponent(item.id)}`);
+};
+
+
   const today = getLocalDateString();
   const currentTime = getLocalTimeString();
 
@@ -684,26 +692,29 @@ useEffect(() => {
   return (
     <div
       key={`${item.type}-${item.id}`}
-      onClick={() => {
-        if (item.type === 'test') {
-          handleTestDetails(item);
-        }
-      }}
-      onKeyDown={(event) => {
-        if (
-          item.type === 'test' &&
-          (event.key === 'Enter' || event.key === ' ')
-        ) {
-          event.preventDefault();
-          handleTestDetails(item);
-        }
-      }}
-      role={item.type === 'test' ? 'link' : undefined}
-      tabIndex={item.type === 'test' ? 0 : undefined}
+onClick={() => {
+  if (item.type === 'test') {
+    handleTestDetails(item);
+  } else {
+    handlePackageDetails(item);
+  }
+}}
+onKeyDown={(event) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+
+    if (item.type === 'test') {
+      handleTestDetails(item);
+    } else {
+      handlePackageDetails(item);
+    }
+  }
+}}
+role="link"
+tabIndex={0}
+
       className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
-        item.type === 'test'
-          ? 'cursor-pointer hover:border-brand-teal-400 hover:bg-brand-teal-50/40'
-          : ''
+        'cursor-pointer hover:border-brand-teal-400 hover:bg-brand-teal-50/40'
       } ${
         isSelected
           ? 'border-brand-teal-300 bg-brand-teal-50/50'
