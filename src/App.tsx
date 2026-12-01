@@ -14,7 +14,7 @@ import { ReportsPage } from '@/pages/ReportsPage';
 import { ContactPage } from '@/pages/ContactPage';
 import { TermsPage } from '@/pages/TermsPage';
 import { TestDetailPage } from './pages/TestDetailPage';
-import { PackageDetailPage } from './pages/PackageDetailPage.tsx';
+import { PackageDetailPage } from '@/pages/PackageDetailPage';
 function App() {
   return (
     <BrowserRouter>

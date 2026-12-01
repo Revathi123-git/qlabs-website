@@ -1,11 +1,20 @@
 
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useBooking } from '@/context/booking-context';
 import type { HealthPackage } from '@/types';
+import { sharePage } from '@/utils/share';
 
 export function PackageCard({ pkg }: { pkg: HealthPackage }) {
   const { openBooking } = useBooking();
+
+  const handleShare = async () => {
+  await sharePage({
+    title: pkg.title,
+    text: `Check out the ${pkg.title} health package at Q Labs Diagnostics.`,
+    path: `/packages/${encodeURIComponent(pkg.id)}`,
+  });
+};
 
   return (
     <article className="card relative flex flex-col overflow-hidden rounded-3xl transition duration-300 hover:-translate-y-1 hover:border-brand-teal-200 hover:shadow-lift">
@@ -67,11 +76,21 @@ export function PackageCard({ pkg }: { pkg: HealthPackage }) {
 
       {/* Price and booking button */}
       <div className="px-7 pb-7">
-        <div className="flex items-end gap-3">
-          <span className="text-3xl font-bold text-brand-blue-700">
-            ₹{pkg.price.toLocaleString('en-IN')}
-          </span>
-        </div>
+        <div className="flex items-center justify-between gap-3">
+  <span className="text-3xl font-bold text-brand-blue-700">
+    ₹{pkg.price.toLocaleString('en-IN')}
+  </span>
+
+  <button
+    type="button"
+    onClick={handleShare}
+    aria-label={`Share ${pkg.title}`}
+    className="inline-flex items-center gap-2 rounded-full border border-brand-teal-200 px-4 py-2 text-sm font-semibold text-brand-teal-700 transition hover:bg-brand-teal-50"
+  >
+    <Share2 size={16} />
+    Share
+  </button>
+</div>
 
         <p className="mt-1 text-xs font-semibold text-brand-green-600">
           {pkg.testCount} diagnostic tests in this package
