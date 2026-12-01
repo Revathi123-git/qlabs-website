@@ -395,15 +395,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1240px] px-5 lg:px-8">
-        <div className="relative overflow-hidden rounded-[28px] shadow-lift">
-          <img
-            src={IMAGES.bannerWide}
-            alt="Q Labs Diagnostics. Accurate diagnostics, 24/7 service. Book a test"
-            className="h-auto w-full object-cover"
-          />
-        </div>
-      </section>
+    
 
       <section className="mx-auto max-w-[1240px] px-5 py-16 lg:px-8 lg:py-20">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
