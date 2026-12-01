@@ -15,13 +15,41 @@ import {
   ChevronUp,
   ChevronDown,
   FlaskConical,
+  Baby,
+  Ribbon,
+  Droplet,
+  Thermometer,
+  ShieldCheck,
+  Stethoscope,
+  HeartPulse,
+  Activity,
+  Microscope,
+  Dna,
+  Brain,
+  Bone,
+  Scan,
+  ClipboardList,
+  Shield,
+  Heart,
+  Users,
+  type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+
+interface PackageCategory {
+  id: string;
+  name: string;
+  icon: string;
+  image_path: string | null;
+  display_order: number;
+  is_active: boolean;
+}
 
 interface PackageRecord {
   id: string;
   package_name: string;
   category: string;
+  package_category_id: string | null;
   description: string | null;
   price: number;
   is_active: boolean;
@@ -72,6 +100,28 @@ interface PackageForm {
 }
 
 const BUCKET_NAME = 'catalogue-images';
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  Baby,
+  Ribbon,
+  Droplet,
+  Thermometer,
+  ShieldCheck,
+  Stethoscope,
+  HeartPulse,
+  Activity,
+  Microscope,
+  Dna,
+  Brain,
+  Bone,
+  Scan,
+  ClipboardList,
+  Shield,
+  Heart,
+  Users,
+  Package,
+};
+
+const CATEGORY_ICON_OPTIONS = Object.keys(CATEGORY_ICONS);
 
 const emptyForm: PackageForm = {
   packageName: '',
@@ -110,6 +160,7 @@ function newItemKey() {
 
 export function AdminPackagesPage() {
   const [packages, setPackages] = useState<PackageRecord[]>([]);
+  const [categories, setCategories] = useState<PackageCategory[]>([]);
   const [packageItems, setPackageItems] = useState<PackageItemRecord[]>([]);
   const [availableTests, setAvailableTests] = useState<TestOption[]>([]);
 
@@ -133,50 +184,81 @@ export function AdminPackagesPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [showCategoryManager, setShowCategoryManager] =
+  useState(false);
+
+const [categorySaving, setCategorySaving] = useState(false);
+
+const [editingCategory, setEditingCategory] =
+  useState<PackageCategory | null>(null);
+
+const [categoryForm, setCategoryForm] = useState({
+  name: '',
+  icon: 'Package',
+  displayOrder: '0',
+});
+
+const [selectedCategoryImage, setSelectedCategoryImage] =
+  useState<File | null>(null);
+
+const [categoryImagePreview, setCategoryImagePreview] =
+  useState<string | null>(null);
+
+const [categoryImageUploading, setCategoryImageUploading] =
+  useState(false);
+
   // Load packages, their contents and the available tests.
   async function loadData() {
     setLoading(true);
     setError('');
 
-    const [packagesResult, itemsResult, testsResult] =
-      await Promise.all([
-        supabase
-          .from('test_packages')
-          .select(
-            'id, package_name, category, description, price, is_active, display_order, image_path, report_time, recommended_gender, sample_type, fasting, min_age, max_age',
-          )
-          .order('display_order', { ascending: true })
-          .order('package_name', { ascending: true }),
+    const [packagesResult, itemsResult, testsResult, categoriesResult] =
+  await Promise.all([
+    supabase
+      .from('test_packages')
+      .select(
+  'id, package_name, category, package_category_id, description, price, is_active, display_order, image_path, report_time, recommended_gender, sample_type, fasting, min_age, max_age',
+)
+      .order('display_order', { ascending: true })
+      .order('package_name', { ascending: true }),
 
-        supabase
-          .from('package_items')
-          .select(
-            'id, package_id, test_id, display_name, display_order',
-          )
-          .order('display_order', { ascending: true }),
+    supabase
+      .from('package_items')
+      .select(
+        'id, package_id, test_id, display_name, display_order',
+      )
+      .order('display_order', { ascending: true }),
 
-        supabase
-          .from('tests')
-          .select('id, name, is_active')
-          .order('display_order', { ascending: true })
-          .order('name', { ascending: true }),
-      ]);
+    supabase
+      .from('tests')
+      .select('id, name, is_active')
+      .order('display_order', { ascending: true })
+      .order('name', { ascending: true }),
+
+    supabase
+      .from('package_categories')
+      .select('id, name, icon, image_path, display_order, is_active')
+      .order('display_order', { ascending: true }),
+  ]);
 
     if (
       packagesResult.error ||
       itemsResult.error ||
-      testsResult.error
+      testsResult.error ||
+      categoriesResult.error
     ) {
       setError(
         packagesResult.error?.message ||
           itemsResult.error?.message ||
           testsResult.error?.message ||
+          categoriesResult.error?.message ||
           'Unable to load package data.',
       );
     } else {
       setPackages((packagesResult.data ?? []) as PackageRecord[]);
       setPackageItems((itemsResult.data ?? []) as PackageItemRecord[]);
       setAvailableTests((testsResult.data ?? []) as TestOption[]);
+      setCategories((categoriesResult.data ?? []) as PackageCategory[]);
     }
 
     setLoading(false);
@@ -234,6 +316,300 @@ export function AdminPackagesPage() {
     }));
   }
 
+ function openNewCategoryForm() {
+  setEditingCategory(null);
+  setSelectedCategoryImage(null);
+  setCategoryImagePreview(null);
+
+  const nextOrder =
+    categories.length > 0
+      ? Math.max(...categories.map((item) => item.display_order)) + 1
+      : 0;
+
+  setCategoryForm({
+    name: '',
+    icon: 'Package',
+    displayOrder: String(nextOrder),
+  });
+}
+
+function openEditCategoryForm(category: PackageCategory) {
+  setEditingCategory(category);
+  setSelectedCategoryImage(null);
+  setCategoryImagePreview(getImageUrl(category.image_path));
+
+  setCategoryForm({
+    name: category.name,
+    icon: category.icon,
+    displayOrder: String(category.display_order),
+  });
+}
+
+function handleCategoryImageChange(file: File | null) {
+  setError('');
+
+  if (!file) {
+    setSelectedCategoryImage(null);
+    setCategoryImagePreview(
+      editingCategory ? getImageUrl(editingCategory.image_path) : null,
+    );
+    return;
+  }
+
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    setError('Please select a JPG, PNG or WebP category image.');
+    return;
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    setError('Category image must be 5 MB or less.');
+    return;
+  }
+
+  setSelectedCategoryImage(file);
+  setCategoryImagePreview(URL.createObjectURL(file));
+}
+
+async function uploadCategoryImage(categoryId: string) {
+  if (!selectedCategoryImage) return null;
+
+  setCategoryImageUploading(true);
+
+  try {
+    const extension =
+      selectedCategoryImage.name.split('.').pop()?.toLowerCase() || 'webp';
+
+    const imagePath =
+      `categories/${categoryId}/${Date.now()}.${extension}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(imagePath, selectedCategoryImage, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: selectedCategoryImage.type,
+      });
+
+    if (uploadError) {
+      throw new Error(`Category image upload failed: ${uploadError.message}`);
+    }
+
+    return imagePath;
+  } finally {
+    setCategoryImageUploading(false);
+  }
+}
+
+async function saveCategory(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  setError('');
+  setMessage('');
+
+  const name = categoryForm.name.trim();
+  const displayOrder = Number(categoryForm.displayOrder);
+
+  if (!name) {
+    setError('Please enter a category name.');
+    return;
+  }
+
+  if (!Number.isInteger(displayOrder) || displayOrder < 0) {
+    setError('Display order must be a whole number of zero or more.');
+    return;
+  }
+
+  setCategorySaving(true);
+
+  try {
+    let categoryId = editingCategory?.id;
+
+    if (!editingCategory) {
+      const { data, error: insertError } = await supabase
+        .from('package_categories')
+        .insert({
+          name,
+          icon: categoryForm.icon,
+          display_order: displayOrder,
+          is_active: true,
+        })
+        .select('id')
+        .single();
+
+      if (insertError) throw insertError;
+
+      categoryId = data.id;
+    }
+
+    if (!categoryId) {
+      throw new Error('Could not retrieve the category ID.');
+    }
+
+    const imagePath = await uploadCategoryImage(categoryId);
+
+    const categoryPayload: {
+      name: string;
+      icon: string;
+      display_order: number;
+      updated_at: string;
+      image_path?: string;
+    } = {
+      name,
+      icon: categoryForm.icon,
+      display_order: displayOrder,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (imagePath) {
+      categoryPayload.image_path = imagePath;
+    }
+
+    if (editingCategory) {
+      const { error: updateError } = await supabase
+        .from('package_categories')
+        .update(categoryPayload)
+        .eq('id', categoryId);
+
+      if (updateError) throw updateError;
+    } else if (imagePath) {
+      const { error: imageUpdateError } = await supabase
+        .from('package_categories')
+        .update({ image_path: imagePath })
+        .eq('id', categoryId);
+
+      if (imageUpdateError) throw imageUpdateError;
+    }
+
+    if (editingCategory) {
+      const { error: packageUpdateError } = await supabase
+        .from('test_packages')
+        .update({ category: name })
+        .eq('package_category_id', categoryId);
+
+      if (packageUpdateError) {
+        throw new Error(
+          `Category saved, but package category names could not be synchronized: ${packageUpdateError.message}`,
+        );
+      }
+    }
+
+    setMessage(
+      editingCategory
+        ? 'Category updated successfully.'
+        : 'New category added successfully.',
+    );
+
+    setEditingCategory(null);
+    setSelectedCategoryImage(null);
+    setCategoryImagePreview(null);
+
+    setCategoryForm({
+      name: '',
+      icon: 'Package',
+      displayOrder: '0',
+    });
+
+    await loadData();
+  } catch (categoryError) {
+    setError(
+      categoryError instanceof Error
+        ? categoryError.message
+        : 'Unable to save category.',
+    );
+  } finally {
+    setCategorySaving(false);
+  }
+}
+
+async function toggleCategoryStatus(category: PackageCategory) {
+  const nextStatus = !category.is_active;
+
+  if (!nextStatus) {
+    const { count, error: countError } = await supabase
+      .from('test_packages')
+      .select('id', { count: 'exact', head: true })
+      .eq('package_category_id', category.id)
+      .eq('is_active', true);
+
+    if (countError) {
+      setError(countError.message);
+      return;
+    }
+
+    if ((count ?? 0) > 0) {
+      setError(
+        `Cannot deactivate "${category.name}" because it has ${count} active package(s). Deactivate or reassign those packages first.`,
+      );
+      return;
+    }
+  }
+
+  const { error: updateError } = await supabase
+    .from('package_categories')
+    .update({
+      is_active: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', category.id);
+
+  if (updateError) {
+    setError(updateError.message);
+    return;
+  }
+
+  await loadData();
+
+  setMessage(
+    nextStatus
+      ? 'Category activated successfully.'
+      : 'Category deactivated successfully.',
+  );
+}
+
+async function deleteCategory(category: PackageCategory) {
+  const { count, error: countError } = await supabase
+    .from('test_packages')
+    .select('id', { count: 'exact', head: true })
+    .eq('package_category_id', category.id);
+
+  if (countError) {
+    setError(countError.message);
+    return;
+  }
+
+  if ((count ?? 0) > 0) {
+    setError(
+      `Cannot delete "${category.name}" because ${count} package(s) are assigned to it. Reassign or delete those packages first.`,
+    );
+    return;
+  }
+
+  if (
+    !window.confirm(
+      `Permanently delete the category "${category.name}"?`,
+    )
+  ) {
+    return;
+  }
+
+  const { error: deleteError } = await supabase
+    .from('package_categories')
+    .delete()
+    .eq('id', category.id);
+
+  if (deleteError) {
+    setError(deleteError.message);
+    return;
+  }
+
+  if (editingCategory?.id === category.id) {
+    setEditingCategory(null);
+  }
+
+  await loadData();
+
+  setMessage('Category deleted successfully.');
+}
+
   function openNewForm() {
     setEditingPackage(null);
     setForm(emptyForm);
@@ -254,8 +630,14 @@ export function AdminPackagesPage() {
 
     setForm({
       packageName: item.package_name,
-      category: item.category,
-      description: item.description ?? '',
+category:
+  item.package_category_id ??
+  categories.find(
+    (category) =>
+      category.name.toLowerCase() === item.category.toLowerCase(),
+  )?.id ??
+  '',
+        description: item.description ?? '',
       price: String(item.price),
       displayOrder: String(item.display_order),
       isActive: item.is_active,
@@ -416,213 +798,252 @@ export function AdminPackagesPage() {
     }
   }
 
-  async function savePackage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+ 
+async function savePackage(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    setError('');
-    setMessage('');
+  setError('');
+  setMessage('');
 
-const packageName = (form.packageName ?? '').trim();
-const category = (form.category ?? '').trim();
-const priceValue = form.price ?? '';
-const price = Number(priceValue);
-const displayOrder = Number(form.displayOrder ?? '0');
+  const packageName = (form.packageName ?? '').trim();
+  const categoryId = (form.category ?? '').trim();
+  const priceValue = form.price ?? '';
+  const price = Number(priceValue);
+  const displayOrder = Number(form.displayOrder ?? '0');
 
-const minAgeValue = (form.minAge ?? '').trim();
-const maxAgeValue = (form.maxAge ?? '').trim();
+  const minAgeValue = (form.minAge ?? '').trim();
+  const maxAgeValue = (form.maxAge ?? '').trim();
 
-const minAge =
-  minAgeValue === '' ? null : Number(minAgeValue);
+  const minAge =
+    minAgeValue === '' ? null : Number(minAgeValue);
 
-const maxAge =
-  maxAgeValue === '' ? null : Number(maxAgeValue);
+  const maxAge =
+    maxAgeValue === '' ? null : Number(maxAgeValue);
 
-    if (!packageName) {
-      setError('Please enter a package name.');
+  if (!packageName) {
+    setError('Please enter a package name.');
+    return;
+  }
+
+  if (!categoryId) {
+    setError('Please select a package category.');
+    return;
+  }
+
+  const selectedCategory = categories.find(
+    (category) => category.id === categoryId,
+  );
+
+  if (!selectedCategory) {
+    setError('Please select a valid package category.');
+    return;
+  }
+
+  if (form.isActive && !selectedCategory.is_active) {
+    setError(
+      'Please select an active category for an active package.',
+    );
+    return;
+  }
+
+  if (
+    priceValue.trim() === '' ||
+    !Number.isFinite(price) ||
+    price < 0
+  ) {
+    setError('Please enter a valid package price.');
+    return;
+  }
+
+  if (
+    !Number.isInteger(displayOrder) ||
+    displayOrder < 0
+  ) {
+    setError(
+      'Display order must be a whole number of zero or more.',
+    );
+    return;
+  }
+
+  if (
+    minAge !== null &&
+    (!Number.isInteger(minAge) || minAge < 0)
+  ) {
+    setError('Minimum age must be a valid whole number.');
+    return;
+  }
+
+  if (
+    maxAge !== null &&
+    (!Number.isInteger(maxAge) || maxAge < 0)
+  ) {
+    setError('Maximum age must be a valid whole number.');
+    return;
+  }
+
+  if (
+    minAge !== null &&
+    maxAge !== null &&
+    minAge > maxAge
+  ) {
+    setError('Minimum age cannot be greater than maximum age.');
+    return;
+  }
+
+  if (items.length === 0) {
+    setError('Please add at least one package item.');
+    return;
+  }
+
+  for (const item of items) {
+    if (!(item.displayName ?? '').trim()) {
+      setError('Every package item must have a display name.');
       return;
     }
 
-    if (!category) {
-      setError('Please enter a package category.');
+    if (item.kind === 'test' && !item.testId) {
+      setError('Please select a test for every linked test item.');
       return;
-    }
-
-    if (
-      priceValue.trim() === '' ||
-      !Number.isFinite(price) ||
-      price < 0
-    ) {
-      setError('Please enter a valid package price.');
-      return;
-    }
-
-    if (
-      !Number.isInteger(displayOrder) ||
-      displayOrder < 0
-    ) {
-      setError('Display order must be a whole number of zero or more.');
-      return;
-    }
-
-    if (minAge !== null && (!Number.isInteger(minAge) || minAge < 0)) {
-      setError('Minimum age must be a valid whole number.');
-      return;
-    }
-
-    if (maxAge !== null && (!Number.isInteger(maxAge) || maxAge < 0)) {
-      setError('Maximum age must be a valid whole number.');
-      return;
-    }
-
-    if (minAge !== null && maxAge !== null && minAge > maxAge) {
-      setError('Minimum age cannot be greater than maximum age.');
-      return;
-    }
-
-    if (items.length === 0) {
-      setError('Please add at least one package item.');
-      return;
-    }
-
-    for (const item of items) {
-if (!(item.displayName ?? '').trim()) {
-          setError('Every package item must have a display name.');
-        return;
-      }
-
-      if (item.kind === 'test' && !item.testId) {
-        setError('Please select a test for every linked test item.');
-        return;
-      }
-    }
-
-    const selectedTestIds = items
-      .filter((item) => item.kind === 'test')
-      .map((item) => item.testId);
-
-    if (new Set(selectedTestIds).size !== selectedTestIds.length) {
-      setError('The same individual test cannot be added twice.');
-      return;
-    }
-
-    setSaving(true);
-
-    try {
-  const packagePayload = {
-    package_name: packageName,
-    category,
-    description: (form.description ?? '').trim() || null,
-    price,
-    is_active: form.isActive,
-    display_order: displayOrder,
-    report_time: (form.reportTime ?? '').trim() || null,
-    recommended_gender: form.recommendedGender || null,
-    sample_type: (form.sampleType ?? '').trim() || null,
-    fasting: form.fasting || null,
-    min_age: minAge,
-    max_age: maxAge,
-  };
-      let savedPackageId = editingPackage?.id;
-
-      // Create or update package details.
-      if (editingPackage) {
-        const { error: updateError } = await supabase
-          .from('test_packages')
-          .update(packagePayload)
-          .eq('id', editingPackage.id);
-
-        if (updateError) throw updateError;
-      } else {
-        const { data, error: insertError } = await supabase
-          .from('test_packages')
-          .insert(packagePayload)
-          .select('id')
-          .single();
-
-        if (insertError) throw insertError;
-
-        savedPackageId = data.id;
-      }
-
-      if (!savedPackageId) {
-        throw new Error('Could not retrieve the saved package ID.');
-      }
-
-      // Replace package contents.
-      // The tests_included legacy column is deliberately untouched.
-      const { error: deleteItemsError } = await supabase
-        .from('package_items')
-        .delete()
-        .eq('package_id', savedPackageId);
-
-      if (deleteItemsError) {
-        throw new Error(
-          `Package saved, but existing items could not be replaced: ${deleteItemsError.message}`,
-        );
-      }
-
-      const itemPayload = items.map((item, index) => ({
-        package_id: savedPackageId,
-        test_id: item.kind === 'test' ? item.testId : null,
-        display_name: item.displayName.trim(),
-        display_order: index,
-      }));
-
-      const { error: insertItemsError } = await supabase
-        .from('package_items')
-        .insert(itemPayload);
-
-      if (insertItemsError) {
-        throw new Error(
-          `Package saved, but its contents could not be saved: ${insertItemsError.message}`,
-        );
-      }
-
-      // Upload and associate optional package image.
-      if (selectedImage) {
-        const imagePath = await uploadPackageImage(savedPackageId);
-
-        if (imagePath) {
-          const { error: imageError } = await supabase
-            .from('test_packages')
-            .update({ image_path: imagePath })
-            .eq('id', savedPackageId);
-
-          if (imageError) {
-            throw new Error(
-              `Package saved, but image path could not be updated: ${imageError.message}`,
-            );
-          }
-        }
-      }
-
-      const wasEditing = Boolean(editingPackage);
-
-      setShowForm(false);
-      setEditingPackage(null);
-      setSelectedImage(null);
-      setImagePreview(null);
-      setForm(emptyForm);
-      setItems([]);
-
-      await loadData();
-
-      setMessage(
-        wasEditing
-          ? 'Package updated successfully.'
-          : 'New package added successfully.',
-      );
-    } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : 'Unable to save package.',
-      );
-    } finally {
-      setSaving(false);
-      setUploading(false);
     }
   }
+
+  const selectedTestIds = items
+    .filter((item) => item.kind === 'test')
+    .map((item) => item.testId);
+
+  if (
+    new Set(selectedTestIds).size !== selectedTestIds.length
+  ) {
+    setError('The same individual test cannot be added twice.');
+    return;
+  }
+
+  setSaving(true);
+
+  try {
+    const packagePayload = {
+      package_name: packageName,
+
+      // Preserve the existing text category column.
+      category: selectedCategory.name,
+
+      // Store the database category relationship.
+      package_category_id: selectedCategory.id,
+
+      description: (form.description ?? '').trim() || null,
+      price,
+      is_active: form.isActive,
+      display_order: displayOrder,
+      report_time: (form.reportTime ?? '').trim() || null,
+      recommended_gender: form.recommendedGender || null,
+      sample_type: (form.sampleType ?? '').trim() || null,
+      fasting: form.fasting || null,
+      min_age: minAge,
+      max_age: maxAge,
+    };
+
+    let savedPackageId = editingPackage?.id;
+
+    // Create or update package details.
+    if (editingPackage) {
+      const { error: updateError } = await supabase
+        .from('test_packages')
+        .update(packagePayload)
+        .eq('id', editingPackage.id);
+
+      if (updateError) throw updateError;
+    } else {
+      const { data, error: insertError } = await supabase
+        .from('test_packages')
+        .insert(packagePayload)
+        .select('id')
+        .single();
+
+      if (insertError) throw insertError;
+
+      savedPackageId = data.id;
+    }
+
+    if (!savedPackageId) {
+      throw new Error('Could not retrieve the saved package ID.');
+    }
+
+    // Replace package contents.
+    // The tests_included legacy column remains untouched.
+    const { error: deleteItemsError } = await supabase
+      .from('package_items')
+      .delete()
+      .eq('package_id', savedPackageId);
+
+    if (deleteItemsError) {
+      throw new Error(
+        `Package saved, but existing items could not be replaced: ${deleteItemsError.message}`,
+      );
+    }
+
+    const itemPayload = items.map((item, index) => ({
+      package_id: savedPackageId,
+      test_id: item.kind === 'test' ? item.testId : null,
+      display_name: item.displayName.trim(),
+      display_order: index,
+    }));
+
+    const { error: insertItemsError } = await supabase
+      .from('package_items')
+      .insert(itemPayload);
+
+    if (insertItemsError) {
+      throw new Error(
+        `Package saved, but its contents could not be saved: ${insertItemsError.message}`,
+      );
+    }
+
+    // Upload and associate optional package image.
+    if (selectedImage) {
+      const imagePath = await uploadPackageImage(savedPackageId);
+
+      if (imagePath) {
+        const { error: imageError } = await supabase
+          .from('test_packages')
+          .update({ image_path: imagePath })
+          .eq('id', savedPackageId);
+
+        if (imageError) {
+          throw new Error(
+            `Package saved, but image path could not be updated: ${imageError.message}`,
+          );
+        }
+      }
+    }
+
+    const wasEditing = Boolean(editingPackage);
+
+    setShowForm(false);
+    setEditingPackage(null);
+    setSelectedImage(null);
+    setImagePreview(null);
+    setForm(emptyForm);
+    setItems([]);
+
+    await loadData();
+
+    setMessage(
+      wasEditing
+        ? 'Package updated successfully.'
+        : 'New package added successfully.',
+    );
+  } catch (saveError) {
+    setError(
+      saveError instanceof Error
+        ? saveError.message
+        : 'Unable to save package.',
+    );
+  } finally {
+    setSaving(false);
+    setUploading(false);
+  }
+}
+
 
   async function togglePackageStatus(item: PackageRecord) {
     const nextStatus = !item.is_active;
@@ -735,6 +1156,19 @@ if (!(item.displayName ?? '').trim()) {
 
         <div className="flex flex-wrap gap-2">
           <button
+  type="button"
+  onClick={() => {
+    setShowCategoryManager((current) => !current);
+    setEditingCategory(null);
+    setError('');
+    setMessage('');
+  }}
+  className="inline-flex items-center gap-2 rounded-lg border border-[#079C83] px-4 py-2.5 text-sm font-semibold text-[#079C83] hover:bg-[#EAF7F4]"
+>
+  <Package size={17} />
+  Manage Categories
+</button>
+          <button
             type="button"
             onClick={() => void loadData()}
             disabled={loading || saving}
@@ -762,6 +1196,273 @@ if (!(item.displayName ?? '').trim()) {
           {message}
         </div>
       )}
+
+      {showCategoryManager && (
+  <section className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-bold text-[#064568]">
+          Manage Package Categories
+        </h2>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Add categories and select icons to display on the website.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setShowCategoryManager(false)}
+        className="rounded-lg p-2 text-[#64748B] hover:bg-[#F1F5F9]"
+        aria-label="Close category management"
+      >
+        <X size={20} />
+      </button>
+    </div>
+
+    <form
+      onSubmit={saveCategory}
+      className="mb-6 rounded-xl border border-[#E2E8F0] bg-[#F8FBFC] p-4"
+    >
+      <h3 className="mb-4 font-semibold text-[#17324D]">
+        {editingCategory ? 'Edit Category' : 'Add New Category'}
+      </h3>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+  <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+    Category Name *
+  </label>
+
+  <input
+    type="text"
+    value={categoryForm.name}
+    onChange={(event) =>
+      setCategoryForm((current) => ({
+        ...current,
+        name: event.target.value,
+      }))
+    }
+    placeholder="Enter category name"
+    required
+    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+  />
+</div>
+        <div>
+  <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+    Category Image
+  </label>
+
+  <div className="flex flex-wrap items-center gap-4 rounded-lg border border-dashed border-[#CBD5E1] bg-white p-3">
+    {categoryImagePreview ? (
+      <img
+        src={categoryImagePreview}
+        alt="Category preview"
+        className="h-24 w-24 rounded-xl border border-[#E2E8F0] object-cover"
+      />
+    ) : (
+      <div className="flex h-24 w-24 items-center justify-center rounded-xl bg-[#EAF7F4]">
+        <ImageIcon size={32} className="text-[#079C83]" />
+      </div>
+    )}
+
+    <div className="flex-1">
+      <p className="text-sm font-semibold text-[#17324D]">
+        {categoryImagePreview ? 'Image selected' : 'No image selected'}
+      </p>
+
+      <p className="mt-1 text-xs text-[#64748B]">
+        JPG, PNG or WebP · Maximum 5 MB
+      </p>
+
+      <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#079C83] px-3 py-2 text-xs font-semibold text-[#079C83] hover:bg-[#EAF7F4]">
+        <Upload size={15} />
+        Choose Image
+
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={(event) =>
+            handleCategoryImageChange(
+              event.target.files?.[0] ?? null,
+            )
+          }
+        />
+      </label>
+
+      {categoryImagePreview && (
+        <button
+          type="button"
+          onClick={() => handleCategoryImageChange(null)}
+          className="ml-3 text-xs font-semibold text-red-600 hover:underline"
+        >
+          Cancel new image
+        </button>
+      )}
+    </div>
+  </div>
+</div>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+            Category Icon *
+          </label>
+          <select
+            value={categoryForm.icon}
+            onChange={(event) =>
+              setCategoryForm((current) => ({
+                ...current,
+                icon: event.target.value,
+              }))
+            }
+            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+          >
+            {CATEGORY_ICON_OPTIONS.map((iconName) => (
+              <option key={iconName} value={iconName}>
+                {iconName}
+              </option>
+            ))}
+          </select>
+
+          <div className="mt-2 flex items-center gap-2 text-sm text-[#079C83]">
+            {(() => {
+              const SelectedIcon =
+                CATEGORY_ICONS[categoryForm.icon] ?? Package;
+              return <SelectedIcon size={22} />;
+            })()}
+            <span>{categoryForm.icon} preview</span>
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+            Display Order
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={categoryForm.displayOrder}
+            onChange={(event) =>
+              setCategoryForm((current) => ({
+                ...current,
+                displayOrder: event.target.value,
+              }))
+            }
+            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+          />
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+  <button
+    type="submit"
+    disabled={categorySaving || categoryImageUploading}
+    className="inline-flex items-center gap-2 rounded-lg bg-[#064568] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#079C83] disabled:opacity-50"
+  >
+    <Plus size={16} />
+
+    {categorySaving
+      ? categoryImageUploading
+        ? 'Uploading image...'
+        : 'Saving...'
+      : editingCategory
+        ? 'Save Category'
+        : 'Add Category'}
+  </button>
+</div>
+    </form>
+
+    <h3 className="mb-3 font-semibold text-[#17324D]">
+      Existing Categories ({categories.length})
+    </h3>
+
+    {categories.length === 0 ? (
+      <p className="rounded-lg bg-[#F8FBFC] p-5 text-center text-sm text-[#64748B]">
+        No categories available. Add your first category above.
+      </p>
+    ) : (
+      <div className="space-y-3">
+        {categories.map((category) => {
+          const CategoryIcon =
+            CATEGORY_ICONS[category.icon] ?? Package;
+
+          const assignedPackages = packages.filter(
+            (item) => item.package_category_id === category.id,
+          ).length;
+
+          return (
+            <div
+              key={category.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] p-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#EAF7F4]">
+  {category.image_path ? (
+    <img
+      src={getImageUrl(category.image_path) ?? ''}
+      alt={category.name}
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    <CategoryIcon size={30} />
+  )}
+</div>
+
+                <div>
+                  <p className="font-semibold text-[#17324D]">
+                    {category.name}
+                  </p>
+                  <p className="mt-1 text-xs text-[#64748B]">
+                    {category.icon} · {assignedPackages} package(s) · Order{' '}
+                    {category.display_order}
+                  </p>
+                  <span
+                    className={`mt-1 inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      category.is_active
+                        ? 'bg-green-50 text-green-700'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {category.is_active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditCategoryForm(category)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs font-semibold text-[#064568] hover:border-[#079C83]"
+                >
+                  <Pencil size={14} />
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleCategoryStatus(category)}
+                  className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs font-semibold text-[#17324D] hover:border-[#079C83]"
+                >
+                  {category.is_active ? 'Deactivate' : 'Activate'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void deleteCategory(category)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 size={14} />
+                  Delete
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    )}
+  </section>
+)}
 
       {error && (
         <div
@@ -1002,6 +1703,7 @@ if (!(item.displayName ?? '').trim()) {
                 </h3>
 
                 <div className="grid gap-4 sm:grid-cols-2">
+
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
                       Package Name *
@@ -1017,20 +1719,34 @@ if (!(item.displayName ?? '').trim()) {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
-                      Category *
-                    </label>
-                    <input
-                      required
-                      value={form.category}
-                      onChange={(event) =>
-                        updateForm('category', event.target.value)
-                      }
-                      placeholder="e.g. Fever, Preventive Health"
-                      className="w-full rounded-lg border border-[#E2E8F0] px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
-                    />
-                  </div>
+                                  <div>
+  <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+    Category *
+  </label>
+
+  <select
+    required
+    value={form.category}
+    onChange={(event) =>
+      updateForm('category', event.target.value)
+    }
+    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+  >
+    <option value="">Select a category</option>
+
+    {categories
+      .filter(
+        (category) =>
+          category.is_active || category.id === form.category,
+      )
+      .map((category) => (
+        <option key={category.id} value={category.id}>
+          {category.name}
+          {!category.is_active ? ' (Inactive)' : ''}
+        </option>
+      ))}
+  </select>
+</div>
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
@@ -1107,37 +1823,26 @@ if (!(item.displayName ?? '').trim()) {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
-                      Recommended Gender
-                    </label>
-                    <select
-                      value={form.recommendedGender}
-                      onChange={(event) =>
-                        updateForm('recommendedGender', event.target.value)
-                      }
-                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
-                    >
-                      <option value="">Not specified</option>
-                      <option value="All">All</option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                    </select>
-                  </div>
+                <div>
+  <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
+    Recommended Gender
+  </label>
 
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#17324D]">
-                      Sample Type
-                    </label>
-                    <input
-                      value={form.sampleType}
-                      onChange={(event) =>
-                        updateForm('sampleType', event.target.value)
-                      }
-                      placeholder="e.g. Blood, Urine"
-                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
-                    />
-                  </div>
+  <select
+    value={form.recommendedGender}
+    onChange={(event) =>
+      updateForm('recommendedGender', event.target.value)
+    }
+    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#079C83]"
+  >
+    <option value="">Not specified</option>
+    <option value="Male">Male</option>
+    <option value="Female">Female</option>
+    <option value="Both">Both</option>
+  </select>
+</div>
+
+ 
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#17324D]">

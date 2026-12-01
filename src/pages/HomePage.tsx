@@ -12,6 +12,7 @@ import {
   TestTube2,
   Microscope,
   ChevronDown,
+  ArrowUpRight,
 } from 'lucide-react';
 
 import { useBooking } from '@/context/booking-context';
@@ -376,6 +377,7 @@ export function HomePage() {
                 aria-hidden="true"
               />
             </div>
+    
 
             <div className="absolute -left-4 bottom-8 flex items-center gap-3 rounded-2xl bg-white p-4 pr-6 shadow-lift sm:-left-8">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-green-50 text-brand-green-600">

@@ -1,6 +1,29 @@
 
-import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  LayoutGrid,
+  Baby,
+  Ribbon,
+  Droplet,
+  Thermometer,
+  ShieldCheck,
+  Stethoscope,
+  HeartPulse,
+  Activity,
+  Microscope,
+  Dna,
+  Brain,
+  Bone,
+  Scan,
+  ClipboardList,
+  Shield,
+  Heart,
+  Users,
+  Package,
+  type LucideIcon,
+} from 'lucide-react';
+
 import { PackageCard } from '@/components/packages/PackageCard';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { supabase } from '@/lib/supabase';
@@ -14,6 +37,16 @@ interface PackageRow {
   price: number;
   display_order: number;
   image_path: string | null;
+  package_category_id: string | null;
+}
+
+interface PackageCategory {
+  id: string;
+  name: string;
+  icon: string;
+  image_path: string | null;
+  display_order: number;
+  is_active: boolean;
 }
 
 interface PackageItemRow {
@@ -28,15 +61,52 @@ interface TestRow {
   name: string;
 }
 
+type DisplayPackage = HealthPackage & {
+  packageCategoryId: string | null;
+};
+
+// Icon names are stored in Supabase.
+// This registry renders the matching Lucide icon.
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  Baby,
+  Ribbon,
+  Droplet,
+  Thermometer,
+  ShieldCheck,
+  Stethoscope,
+  HeartPulse,
+  Activity,
+  Microscope,
+  Dna,
+  Brain,
+  Bone,
+  Scan,
+  ClipboardList,
+  Shield,
+  Heart,
+  Users,
+  Package,
+};
+
+function CategoryIcon({
+  name,
+  size = 24,
+}: {
+  name: string;
+  size?: number;
+}) {
+  const Icon = CATEGORY_ICONS[name] ?? Package;
+
+  return <Icon size={size} />;
+}
+
 function getPackageImageUrl(imagePath: string | null): string | null {
   if (!imagePath) return null;
 
-  // Support an already complete image URL.
   if (/^https?:\/\//i.test(imagePath)) {
     return imagePath;
   }
 
-  // Resolve a Supabase Storage path.
   const { data } = supabase.storage
     .from('catalogue-images')
     .getPublicUrl(imagePath);
@@ -45,15 +115,30 @@ function getPackageImageUrl(imagePath: string | null): string | null {
 }
 
 export function PackagesPage() {
-    usePageSEO({
+  usePageSEO({
     title: 'Health Checkup Packages in Hyderabad | Q Labs Diagnostics',
     description:
       'Explore health checkup packages in Hyderabad from Q Labs Diagnostics. Compare package details, included tests and prices, and book convenient home sample collection.',
     path: '/packages',
   });
-  const [packages, setPackages] = useState<HealthPackage[]>([]);
+
+  const [packages, setPackages] = useState<DisplayPackage[]>([]);
+  const [categories, setCategories] = useState<PackageCategory[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Filter packages according to the selected category.
+  const filteredPackages = useMemo(() => {
+    if (selectedCategory === 'all') {
+      return packages;
+    }
+
+    return packages.filter(
+      (pkg) => pkg.packageCategoryId === selectedCategory,
+    );
+  }, [packages, selectedCategory]);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,31 +148,44 @@ export function PackagesPage() {
       setError(null);
 
       try {
-        // 1. Fetch active packages.
-        const { data: packageData, error: packageError } = await supabase
-          .from('test_packages')
-          .select(
-            'id, package_name, description, price, display_order, image_path',
-          )
-          .eq('is_active', true)
-          .order('display_order', { ascending: true });
+        // 1. Fetch active categories and active packages together.
+        const [categoryResult, packageResult] = await Promise.all([
+         supabase
+  .from('package_categories')
+  .select('id, name, icon, image_path, display_order, is_active')
+  .eq('is_active', true)
+  .order('display_order', { ascending: true }),
 
-        if (packageError) throw packageError;
+          supabase
+            .from('test_packages')
+            .select(
+              'id, package_name, description, price, display_order, image_path, package_category_id',
+            )
+            .eq('is_active', true)
+            .order('display_order', { ascending: true }),
+        ]);
+
+        if (categoryResult.error) throw categoryResult.error;
+        if (packageResult.error) throw packageResult.error;
 
         if (cancelled) return;
 
-        const packageRows = (packageData ?? []) as PackageRow[];
+        const categoryRows = (categoryResult.data ??
+          []) as PackageCategory[];
 
-        // No active packages.
+        const packageRows = (packageResult.data ?? []) as PackageRow[];
+
+        setCategories(categoryRows);
+
+        // 2. Handle the case where there are no active packages.
         if (packageRows.length === 0) {
           setPackages([]);
-          setIsLoading(false);
           return;
         }
 
         const packageIds = packageRows.map((pkg) => pkg.id);
 
-        // 2. Fetch contents belonging to these packages.
+        // 3. Fetch package contents.
         const { data: itemData, error: itemError } = await supabase
           .from('package_items')
           .select('package_id, test_id, display_name, display_order')
@@ -100,8 +198,7 @@ export function PackagesPage() {
 
         const packageItems = (itemData ?? []) as PackageItemRow[];
 
-        // 3. Fetch linked individual test information.
-        // Grouped/custom items have test_id = null and need no test lookup.
+        // 4. Fetch linked individual test information.
         const testIds = [
           ...new Set(
             packageItems
@@ -125,24 +222,21 @@ export function PackagesPage() {
 
         if (cancelled) return;
 
-        // 4. Create a lookup for linked tests.
+        // 5. Create a lookup for linked tests.
         const testsById = new Map(
           testRows.map((test) => [test.id, test]),
         );
 
-        // 5. Group package contents by package ID.
+        // 6. Group package contents by package ID.
         const itemsByPackage = new Map<string, string[]>();
 
         for (const item of packageItems) {
           let displayName: string;
 
           if (item.test_id) {
-            // Individual test: use the linked test's actual name.
             const linkedTest = testsById.get(item.test_id);
-
             displayName = linkedTest?.name || item.display_name;
           } else {
-            // Grouped/custom entry: use display_name directly.
             displayName = item.display_name;
           }
 
@@ -153,8 +247,8 @@ export function PackagesPage() {
           itemsByPackage.set(item.package_id, existingItems);
         }
 
-        // 6. Convert database records into the existing HealthPackage type.
-        const mappedPackages: HealthPackage[] = packageRows.map((pkg) => {
+        // 7. Convert database records into frontend packages.
+        const mappedPackages: DisplayPackage[] = packageRows.map((pkg) => {
           const highlights = itemsByPackage.get(pkg.id) ?? [];
 
           return {
@@ -166,6 +260,7 @@ export function PackagesPage() {
             price: Number(pkg.price),
             highlights,
             imagePath: getPackageImageUrl(pkg.image_path),
+            packageCategoryId: pkg.package_category_id,
           };
         });
 
@@ -196,14 +291,8 @@ export function PackagesPage() {
 
   return (
     <main>
-      <PageHeader
-        eyebrow="Health packages"
-        title="Thoughtful care, bundled for you."
-        description="Our most-booked panels bring the right tests together at better value, with home collection included."
-      />
-
       <section className="mx-auto max-w-[1240px] px-5 py-16 lg:px-8">
-        {/* Loading state */}
+
         {isLoading ? (
           <div
             className="py-20 text-center text-sm text-muted"
@@ -212,30 +301,150 @@ export function PackagesPage() {
             Loading health packages...
           </div>
         ) : error ? (
-          /* Error state */
           <div
             className="card py-16 text-center text-sm text-danger"
             role="alert"
           >
             {error}
           </div>
-        ) : packages.length > 0 ? (
-          /* Active Supabase packages */
-          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {packages.map((pkg) => (
-              <PackageCard key={pkg.id} pkg={pkg} />
-            ))}
-          </div>
         ) : (
-          /* Empty state */
-          <div className="card py-16 text-center">
-            <p className="font-bold text-ink">
-              No health packages available
-            </p>
-            <p className="mt-2 text-sm text-muted">
-              Please check back soon for our diagnostic packages.
-            </p>
-          </div>
+          <>
+            {/* Category selection */}
+            <div className="mb-10">
+              <div className="mb-5 text-center">
+                <h2 className="text-2xl font-bold text-ink">
+                  Browse Health Packages
+                </h2>
+
+                <p className="mt-2 text-sm text-muted">
+                  Choose a category to explore our diagnostic packages.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3">
+
+                {/* All Packages */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  aria-pressed={selectedCategory === 'all'}
+className={`flex min-w-[145px] flex-col items-center gap-3 rounded-xl border px-5 py-5 text-center transition ${                    selectedCategory === 'all'
+                      ? 'border-brand-green-500 bg-brand-green-50 text-brand-green-600 shadow-sm'
+                      : 'border-line bg-white text-ink hover:border-brand-green-500 hover:bg-brand-green-50'
+                  }`}
+                >
+                  <LayoutGrid size={27} />
+
+                  <span className="text-sm font-semibold">
+                    All Packages
+                  </span>
+
+                  <span className="text-xs text-muted">
+                    {packages.length} packages
+                  </span>
+                </button>
+
+                {/* Categories loaded dynamically from Supabase */}
+                {categories.map((category) => {
+                  const categoryPackageCount = packages.filter(
+                    (pkg) => pkg.packageCategoryId === category.id,
+                  ).length;
+
+                  const isSelected =
+                    selectedCategory === category.id;
+
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedCategory(category.id)
+                      }
+                      aria-pressed={isSelected}
+className={`flex min-w-[145px] flex-col items-center gap-3 rounded-xl border px-5 py-5 text-center transition ${                        isSelected
+                          ? 'border-brand-green-500 bg-brand-green-50 text-brand-green-600 shadow-sm'
+                          : 'border-line bg-white text-ink hover:border-brand-green-500 hover:bg-brand-green-50'
+                      }`}
+                    >
+ 
+ <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#EAF7F4]">
+  {category.image_path ? (
+    <img
+      src={getPackageImageUrl(category.image_path) ?? ''}
+      alt={category.name}
+      className="h-full w-full object-contain p-1"
+      loading="lazy"
+    />
+  ) : (
+    <CategoryIcon
+      name={category.icon}
+      size={36}
+    />
+  )}
+</div>
+
+
+                      <span className="text-sm font-semibold">
+                        {category.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Filtered package heading */}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-bold text-ink">
+                {selectedCategory === 'all'
+                  ? 'All Health Packages'
+                  : categories.find(
+                      (category) => category.id === selectedCategory,
+                    )?.name ?? 'Health Packages'}
+              </h2>
+
+              <span className="text-sm text-muted">
+                {filteredPackages.length}{' '}
+                {filteredPackages.length === 1
+                  ? 'package'
+                  : 'packages'}{' '}
+                available
+              </span>
+            </div>
+
+            {/* Filtered package cards */}
+            {filteredPackages.length > 0 ? (
+              <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+                {filteredPackages.map((pkg) => (
+                  <PackageCard key={pkg.id} pkg={pkg} />
+                ))}
+              </div>
+            ) : (
+              <div className="card py-16 text-center">
+                <p className="font-bold text-ink">
+                  {selectedCategory === 'all'
+                    ? 'No health packages available'
+                    : 'No packages in this category yet'}
+                </p>
+
+                <p className="mt-2 text-sm text-muted">
+                  {selectedCategory === 'all'
+                    ? 'Please check back soon for our diagnostic packages.'
+                    : 'Please explore another category or check back soon.'}
+                </p>
+
+                {selectedCategory !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className="mt-5 rounded-lg bg-brand-green-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                  >
+                    View All Packages
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {/* Service benefits */}
